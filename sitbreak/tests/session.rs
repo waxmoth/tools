@@ -9,6 +9,8 @@ fn config(work: u64, break_len: u64, idle_pause: u64) -> Config {
         work: Duration::from_secs(work),
         break_len: Duration::from_secs(break_len),
         idle_pause: Duration::from_secs(idle_pause),
+        panel_countdown: true,
+        panel_warn: Duration::from_secs(300),
         language: Language::En,
     }
 }

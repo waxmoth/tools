@@ -12,7 +12,7 @@ use signal_hook::flag;
 use crate::config::Config;
 use crate::ipc::{self, Shared};
 use crate::paths::Paths;
-use crate::session::{Effect, Phase, Session};
+use crate::session::{Effect, Session};
 use crate::x11::X11;
 
 pub fn run() -> Result<()> {
@@ -53,6 +53,7 @@ pub fn run() -> Result<()> {
         .unwrap_or_else(Instant::now);
     let mut next_wake = Instant::now();
     let mut config_mtime = mtime(&paths.config);
+    let mut panel_warned = false;
 
     while !shutdown.load(Ordering::SeqCst) {
         next_wake += Duration::from_secs(1);
@@ -73,10 +74,11 @@ pub fn run() -> Result<()> {
             }
         };
 
-        let effect = {
+        let (effect, status) = {
             let mut guard = shared.lock().unwrap_or_else(|err| err.into_inner());
             guard.idle = idle;
-            guard.session.tick(delta, idle, now)
+            let effect = guard.session.tick(delta, idle, now);
+            (effect, ipc::snapshot(&guard, true, String::new()))
         };
         match effect {
             Effect::StartedBreak => eprintln!("sitbreak: break started"),
@@ -87,14 +89,10 @@ pub fn run() -> Result<()> {
             Effect::None => {}
         }
 
-        let phase = shared
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .session
-            .phase;
-        if phase == Phase::Breaking {
+        if status.phase == "breaking" {
             ensure_lock(&mut lock);
         }
+        publish_panel(&paths, &status, &mut panel_warned);
 
         if effect != Effect::None || last_persist.elapsed() >= Duration::from_secs(5) {
             persist(&shared, &paths);
@@ -106,6 +104,7 @@ pub fn run() -> Result<()> {
     stop_lock(&mut lock);
     persist(&shared, &paths);
     let _ = std::fs::remove_file(&paths.socket);
+    let _ = std::fs::remove_file(&paths.panel);
     eprintln!("sitbreak: stopped");
     Ok(())
 }
@@ -167,6 +166,18 @@ fn persist(shared: &Mutex<Shared>, paths: &Paths) {
     let guard = shared.lock().unwrap_or_else(|err| err.into_inner());
     if let Err(err) = guard.session.store(&paths.state, Instant::now()) {
         eprintln!("sitbreak: failed to save state: {err:#}");
+    }
+}
+
+/// Write the status snapshot the desktop panel reads. Failures are reported once.
+fn publish_panel(paths: &Paths, status: &ipc::Reply, warned: &mut bool) {
+    match ipc::publish(&paths.panel, status) {
+        Ok(()) => *warned = false,
+        Err(err) if !*warned => {
+            eprintln!("sitbreak: failed to publish the panel status: {err:#}");
+            *warned = true;
+        }
+        Err(_) => {}
     }
 }
 

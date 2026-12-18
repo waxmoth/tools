@@ -1,0 +1,24 @@
+.sitbreak-box {
+    spacing: 5px;
+}
+
+.sitbreak-label {
+    font-weight: bold;
+}
+
+.sitbreak-break .sitbreak-label,
+.sitbreak-break .sitbreak-icon {
+    color: #9ecbff;
+}
+
+.sitbreak-idle .sitbreak-label,
+.sitbreak-idle .sitbreak-icon,
+.sitbreak-paused .sitbreak-label,
+.sitbreak-paused .sitbreak-icon {
+    color: rgba(210, 216, 228, 0.6);
+}
+
+.sitbreak-urgent .sitbreak-label,
+.sitbreak-urgent .sitbreak-icon {
+    color: #ffb3ab;
+}

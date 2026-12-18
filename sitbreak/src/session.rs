@@ -155,6 +155,11 @@ impl Session {
         )
     }
 
+    /// Time left before the next break, ignoring how long the break itself is.
+    pub fn until_break(&self) -> Duration {
+        self.work_limit.saturating_sub(self.work)
+    }
+
     pub fn tick(&mut self, delta: Duration, idle: Duration, now: Instant) -> Effect {
         let delta = clamp_delta(delta);
         match self.phase {

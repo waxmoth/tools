@@ -8,6 +8,8 @@ pub struct Paths {
     pub config: PathBuf,
     pub state: PathBuf,
     pub socket: PathBuf,
+    /// Latest status snapshot, read by the desktop panel countdown.
+    pub panel: PathBuf,
 }
 
 impl Paths {
@@ -22,6 +24,7 @@ impl Paths {
             config: config_base.join("sitbreak/config.toml"),
             state: state_base.join("sitbreak/state.json"),
             socket: runtime.join("sitbreak.sock"),
+            panel: runtime.join("sitbreak-panel.json"),
         })
     }
 }
