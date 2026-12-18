@@ -10,7 +10,9 @@ This is a voluntary limit. Switching to a text console (Ctrl+Alt+F3) or stopping
 ./install.sh
 ```
 
-The script builds a release binary, installs it to `~/.local/bin/sitbreak`, and enables the systemd user service. The service starts with the graphical session and retries until X11 is available.
+The script builds a release binary, installs it to `~/.local/bin/sitbreak`, enables the systemd user
+service, and installs the GNOME Shell extension used by the top bar countdown. The service starts
+with the graphical session and retries until X11 is available.
 
 ## Config
 
@@ -32,6 +34,26 @@ work_seconds = 30
 break_seconds = 10
 ```
 
+## Top bar countdown
+
+`install.sh` also installs a GNOME Shell extension. It adds a countdown to the right side of the
+top bar once the break is within `panel_warn_minutes`, for example `04:31 后休息` / `Break in 04:31`.
+The countdown stays visible while on break (`休息中 12:30`), and it dims when the timer is paused
+by `sitbreak pause` or by idle input. Clicking it opens the status, plus pause, resume and reload
+actions. Set `panel_countdown = false` to hide it completely.
+
+```toml
+panel_countdown = true
+panel_warn_minutes = 5
+```
+
+The extension only reads a status file, so it survives daemon restarts. `install.sh` adds it to the
+enabled list, but the running shell only discovers extensions at startup: after a first install,
+restart the shell once (Alt+F2, `r`, Enter on X11, or log out and back in on Wayland). The
+extension is GNOME only, but the daemon always publishes the same snapshot to
+`$XDG_RUNTIME_DIR/sitbreak-panel.json`, updated once a second, so a polybar or waybar module can
+render the countdown on other desktops.
+
 ## Commands
 
 | Command | Effect |
@@ -47,6 +69,7 @@ break_seconds = 10
 ./uninstall.sh
 ```
 
+The systemd service, the binary, and the GNOME Shell extension are removed.
 Config and accumulated time are kept. Delete `~/.local/state/sitbreak/state.json` to start the timer from zero.
 
 ## Notes

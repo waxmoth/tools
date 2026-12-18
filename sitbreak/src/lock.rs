@@ -442,7 +442,7 @@ fn paint_monitor(
     let copy = crate::i18n::lock_copy(language, preview);
     let title = copy.title;
     let hint = copy.hint;
-    let timer = format_clock(remaining);
+    let timer = crate::i18n::format_clock(remaining.as_secs());
     let (title_glyphs, title_w) = layout(fonts, title, 72.0);
     let (timer_glyphs, timer_w) = layout(fonts, &timer, 128.0);
     let (hint_glyphs, hint_w) = layout(fonts, hint, 28.0);
@@ -525,18 +525,6 @@ fn put_image(
         row += rows;
     }
     Ok(())
-}
-
-fn format_clock(duration: Duration) -> String {
-    let total = duration.as_secs();
-    let hours = total / 3600;
-    let minutes = (total % 3600) / 60;
-    let seconds = total % 60;
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes:02}:{seconds:02}")
-    }
 }
 
 fn load_font() -> Result<Fonts> {

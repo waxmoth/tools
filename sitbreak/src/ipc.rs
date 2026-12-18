@@ -4,13 +4,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::i18n::{self, Language};
+use crate::panel::{self, Info};
 use crate::session::{Phase, Session};
 
 #[derive(Debug)]
@@ -32,6 +33,12 @@ pub struct Reply {
     pub break_remaining_ms: u64,
     pub break_limit_seconds: u64,
     pub idle_seconds: u64,
+    /// Interface language the text below is written in.
+    pub language: String,
+    /// Seconds since the Unix epoch, so a reader can tell a stale snapshot from a live one.
+    pub updated_at: u64,
+    /// What the desktop panel should show right now.
+    pub panel: Info,
 }
 
 pub fn bind_socket(path: &Path) -> Result<UnixListener> {
@@ -144,7 +151,29 @@ pub fn snapshot(shared: &Shared, ok: bool, message: String) -> Reply {
         .unwrap_or(u64::MAX),
         break_limit_seconds: shared.session.break_len.as_secs(),
         idle_seconds: shared.idle.as_secs(),
+        language: shared.config.language.code().to_string(),
+        updated_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_secs())
+            .unwrap_or_default(),
+        panel: panel::info(&shared.config, &shared.session, shared.idle, now),
     }
+}
+
+/// Write the status snapshot so the desktop panel and other read only tools can render it.
+pub fn publish(path: &Path, reply: &Reply) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let body = serde_json::to_vec_pretty(reply)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &body).with_context(|| {
+        i18n::io_failed(Language::detect(), "write", &tmp.display().to_string())
+    })?;
+    fs::rename(&tmp, path).with_context(|| {
+        i18n::io_failed(Language::detect(), "write", &path.display().to_string())
+    })?;
+    Ok(())
 }
 
 pub fn request(socket: &Path, cmd: &str, language: Language) -> Result<Reply> {

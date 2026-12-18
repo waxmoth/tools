@@ -22,6 +22,14 @@ impl Language {
         }
     }
 
+    /// Stable code used in machine readable output.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Zh => "zh",
+            Self::En => "en",
+        }
+    }
+
     pub fn parse_setting(value: &str) -> Result<Self> {
         match value {
             "auto" => Ok(Self::detect()),
@@ -117,6 +125,85 @@ pub fn format_duration(language: Language, total_secs: u64) -> String {
     }
 }
 
+/// Compact clock for the break screen and the desktop panel: `04:31` or `1:02:03`.
+pub fn format_clock(total_secs: u64) -> String {
+    let hours = total_secs / 3600;
+    let minutes = (total_secs % 3600) / 60;
+    let seconds = total_secs % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+/// State name shown to the user, without the `状态：` prefix.
+pub fn state_label(language: Language, phase: &str, paused: bool) -> String {
+    match (language, phase, paused) {
+        (Language::Zh, "breaking", _) => "休息中",
+        (Language::Zh, "working", true) => "已暂停",
+        (Language::Zh, "working", false) => "工作中",
+        (Language::En, "breaking", _) => "On break",
+        (Language::En, "working", true) => "Paused",
+        (Language::En, "working", false) => "Working",
+        (_, other, _) => other,
+    }
+    .to_string()
+}
+
+/// The three detail lines shared by `sitbreak status` and the desktop panel menu.
+pub fn status_lines(
+    language: Language,
+    phase: &str,
+    work_seconds: u64,
+    work_limit_seconds: u64,
+    break_remaining_seconds: u64,
+    break_limit_seconds: u64,
+    idle_seconds: u64,
+) -> Vec<String> {
+    let used = format_duration(language, work_seconds);
+    let limit = format_duration(language, work_limit_seconds);
+    let idle = format_duration(language, idle_seconds);
+    let countdown = if phase == "breaking" {
+        let left = format_duration(language, break_remaining_seconds);
+        let break_limit = format_duration(language, break_limit_seconds);
+        match language {
+            Language::Zh => format!("剩余休息：{left} / {break_limit}"),
+            Language::En => format!("Break left: {left} / {break_limit}"),
+        }
+    } else {
+        let until = format_duration(language, work_limit_seconds.saturating_sub(work_seconds));
+        match language {
+            Language::Zh => format!("距离休息：{until}"),
+            Language::En => format!("Until break: {until}"),
+        }
+    };
+    vec![
+        match language {
+            Language::Zh => format!("已使用：{used} / {limit}"),
+            Language::En => format!("Used: {used} / {limit}"),
+        },
+        countdown,
+        match language {
+            Language::Zh => format!("当前空闲：{idle}"),
+            Language::En => format!("Idle: {idle}"),
+        },
+    ]
+}
+
+/// Text for the desktop panel. `secs` is the countdown in seconds.
+pub fn panel_text(language: Language, state: &str, secs: u64) -> String {
+    let clock = format_clock(secs);
+    match (language, state) {
+        (Language::Zh, crate::panel::BREAK) => format!("休息中 {clock}"),
+        (Language::En, crate::panel::BREAK) => format!("Break {clock}"),
+        (Language::Zh, crate::panel::PAUSED) => format!("已暂停 {clock}"),
+        (Language::En, crate::panel::PAUSED) => format!("Paused {clock}"),
+        (Language::Zh, _) => format!("{clock} 后休息"),
+        (Language::En, _) => format!("Break in {clock}"),
+    }
+}
+
 pub fn status_report(
     language: Language,
     phase: &str,
@@ -128,46 +215,21 @@ pub fn status_report(
     idle_seconds: u64,
     message: &str,
 ) -> String {
-    let state = match (language, phase, paused) {
-        (Language::Zh, "breaking", _) => "休息中",
-        (Language::Zh, "working", true) => "已暂停",
-        (Language::Zh, "working", false) => "工作中",
-        (Language::En, "breaking", _) => "On break",
-        (Language::En, "working", true) => "Paused",
-        (Language::En, "working", false) => "Working",
-        (_, other, _) => other,
+    let state = state_label(language, phase, paused);
+    let state_line = match language {
+        Language::Zh => format!("状态：{state}"),
+        Language::En => format!("Status: {state}"),
     };
-    let used = format_duration(language, work_seconds);
-    let limit = format_duration(language, work_limit_seconds);
-    let mut lines = match language {
-        Language::Zh => vec![
-            format!("状态：{state}"),
-            format!("已使用：{used} / {limit}"),
-        ],
-        Language::En => vec![
-            format!("Status: {state}"),
-            format!("Used: {used} / {limit}"),
-        ],
-    };
-    if phase == "breaking" {
-        let left = format_duration(language, break_remaining_seconds);
-        let break_limit = format_duration(language, break_limit_seconds);
-        lines.push(match language {
-            Language::Zh => format!("剩余休息：{left} / {break_limit}"),
-            Language::En => format!("Break left: {left} / {break_limit}"),
-        });
-    } else {
-        let until = format_duration(language, work_limit_seconds.saturating_sub(work_seconds));
-        lines.push(match language {
-            Language::Zh => format!("距离休息：{until}"),
-            Language::En => format!("Until break: {until}"),
-        });
-    }
-    let idle = format_duration(language, idle_seconds);
-    lines.push(match language {
-        Language::Zh => format!("当前空闲：{idle}"),
-        Language::En => format!("Idle: {idle}"),
-    });
+    let mut lines = vec![state_line];
+    lines.extend(status_lines(
+        language,
+        phase,
+        work_seconds,
+        work_limit_seconds,
+        break_remaining_seconds,
+        break_limit_seconds,
+        idle_seconds,
+    ));
     let note = user_message(language, message);
     if !note.is_empty() {
         lines.push(note);
@@ -191,6 +253,16 @@ pub fn user_message(language: Language, code: &str) -> String {
         (Language::En, "not-paused") => "The timer is not paused",
         (Language::Zh, "reloaded") => "已重新加载配置",
         (Language::En, "reloaded") => "Config reloaded",
+        (Language::Zh, "menu-pause") => "暂停计时",
+        (Language::En, "menu-pause") => "Pause timer",
+        (Language::Zh, "menu-resume") => "继续计时",
+        (Language::En, "menu-resume") => "Resume timer",
+        (Language::Zh, "menu-reload") => "重新加载配置",
+        (Language::En, "menu-reload") => "Reload config",
+        (Language::Zh, "panel-working") => "工作中",
+        (Language::En, "panel-working") => "Working",
+        (Language::Zh, "panel-idle") => "空闲中，计时已暂停",
+        (Language::En, "panel-idle") => "Idle, timer paused",
         (Language::Zh, "preview-not-integer") => "预览秒数必须是整数",
         (Language::En, "preview-not-integer") => "Preview seconds must be an integer",
         (Language::Zh, "preview-out-of-range") => "预览秒数需要在 1 到 60 之间",
